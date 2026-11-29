@@ -140,9 +140,6 @@ func requireSameFiles(t *testing.T, before, after map[string][32]byte) {
 
 func targetValue(t *testing.T, target document.Target) string {
 	t.Helper()
-	if target.OIDCIssuers == nil {
-		target.OIDCIssuers = []string{}
-	}
 	data, err := json.Marshal(target)
 	if err != nil {
 		t.Fatal(err)
@@ -336,7 +333,7 @@ func TestApply_InlineBase64MaterialWithoutFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	block, _ := pem.Decode(pemData)
-	value := fmt.Sprintf(`{"uri":"https://ctfe.example.com","oidcIssuers":[],"validFor":{"start":"2025-01-01T00:00:00Z","end":null},"material":%q}`,
+	value := fmt.Sprintf(`{"uri":"https://ctfe.example.com","validFor":{"start":"2025-01-01T00:00:00Z","end":null},"material":%q}`,
 		base64.StdEncoding.EncodeToString(block.Bytes))
 
 	if _, err := r.apply(t, `{"op":"add","path":"/components/ctlog/ctfe-2.pub","value":`+value+`}`); err != nil {
@@ -348,6 +345,34 @@ func TestApply_InlineBase64MaterialWithoutFiles(t *testing.T) {
 	}
 	if utils.FileExists(filepath.Join(r.outDir, "targets", "ctfe-2.pub")) {
 		t.Fatal("staging copy left behind")
+	}
+}
+
+func TestApply_MixedComponentPatchWithFulcioOnlyIssuers(t *testing.T) {
+	r := setupApplyRepo(t)
+	ops := []string{
+		`{"op":"add","path":"/components/ctlog/ctfe-new.pub","value":` + targetValue(t, document.Target{
+			URI: "https://ctfe.example.com", Material: string(mustRead(t, generateTestPublicKey(t, r.dir, "ctfe-new.pub"))),
+		}) + `}`,
+		`{"op":"add","path":"/components/fulcio/fulcio-new.pem","value":` + targetValue(t, document.Target{
+			URI: "https://fulcio.example.com", Material: string(mustRead(t, generateTestCert(t, r.dir, "fulcio-new.pem"))),
+			OIDCIssuers: []string{"https://issuer.example.com"},
+		}) + `}`,
+		`{"op":"add","path":"/components/rekor/rekor-new.pub","value":` + targetValue(t, document.Target{
+			URI: "https://rekor.example.com", Material: string(mustRead(t, generateTestPublicKey(t, r.dir, "rekor-new.pub"))),
+		}) + `}`,
+		`{"op":"add","path":"/components/tsa/tsa-new.pem","value":` + targetValue(t, document.Target{
+			URI: "https://tsa.example.com", Material: string(mustRead(t, generateTestCert(t, r.dir, "tsa-new.pem"))),
+		}) + `}`,
+	}
+	for _, want := range []string{ResultApplied, ResultNoChange} {
+		result, err := r.apply(t, ops...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Result != want {
+			t.Fatalf("apply result = %s, want %s", result.Result, want)
+		}
 	}
 }
 

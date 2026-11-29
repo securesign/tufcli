@@ -198,7 +198,7 @@ func apply(current Document, patch []byte, unavailable map[string]bool) (Documen
 		}
 	}
 
-	doc, err := json.Marshal(current.Normalized())
+	doc, err := json.Marshal(current)
 	if err != nil {
 		return Document{}, fmt.Errorf("failed to encode current document: %w", err)
 	}

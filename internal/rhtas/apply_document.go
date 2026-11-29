@@ -150,10 +150,9 @@ func buildDocument(re *Editor) (*repositoryDocument, error) {
 		used[entry] = name
 
 		t := document.Target{
-			URI:         uri,
-			OIDCIssuers: []string{},
-			ValidFor:    validForFromProto(validFor),
-			Material:    string(data),
+			URI:      uri,
+			ValidFor: validForFromProto(validFor),
+			Material: string(data),
 		}
 		if component == document.Fulcio {
 			t.OIDCIssuers = fulcioIssuers(tf, ref.authority, re.TrustBundle.SigningConfig)

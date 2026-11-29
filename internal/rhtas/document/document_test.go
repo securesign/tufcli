@@ -94,10 +94,9 @@ func testDocument(t *testing.T) (Document, string) {
 	doc := New()
 	rekor := testPublicKeyPEM(t)
 	doc.Components.Rekor["rekor.pub"] = Target{
-		URI:         "https://rekor.example.com",
-		OIDCIssuers: []string{},
-		ValidFor:    ValidFor{Start: ts("2025-01-01T00:00:00Z")},
-		Material:    rekor,
+		URI:      "https://rekor.example.com",
+		ValidFor: ValidFor{Start: ts("2025-01-01T00:00:00Z")},
+		Material: rekor,
 	}
 	doc.Components.Fulcio["fulcio.pem"] = Target{
 		URI:         "https://fulcio.example.com",
@@ -119,9 +118,6 @@ func patchOf(ops ...string) []byte {
 
 func targetJSON(t *testing.T, target Target) string {
 	t.Helper()
-	if target.OIDCIssuers == nil {
-		target.OIDCIssuers = []string{}
-	}
 	return string(mustJSON(t, target))
 }
 
@@ -201,13 +197,15 @@ func TestParse_RequiresEveryFieldAndNoUnknownOnes(t *testing.T) {
 	}
 
 	for name, mutate := range map[string]func(m map[string]any){
-		"missing end":       func(m map[string]any) { delete(rekorOf(m)["validFor"].(map[string]any), "end") },
-		"missing material":  func(m map[string]any) { delete(rekorOf(m), "material") },
-		"null oidcIssuers":  func(m map[string]any) { rekorOf(m)["oidcIssuers"] = nil },
-		"unknown field":     func(m map[string]any) { rekorOf(m)["status"] = "Active" },
-		"unknown component": func(m map[string]any) { m["components"].(map[string]any)["oidc"] = map[string]any{} },
-		"missing component": func(m map[string]any) { delete(m["components"].(map[string]any), "tsa") },
-		"wrong version":     func(m map[string]any) { m["apiVersion"] = "v2" },
+		"missing end":            func(m map[string]any) { delete(rekorOf(m)["validFor"].(map[string]any), "end") },
+		"missing material":       func(m map[string]any) { delete(rekorOf(m), "material") },
+		"missing Fulcio issuers": func(m map[string]any) { delete(fulcioOf(m), "oidcIssuers") },
+		"null Fulcio issuers":    func(m map[string]any) { fulcioOf(m)["oidcIssuers"] = nil },
+		"Rekor issuers":          func(m map[string]any) { rekorOf(m)["oidcIssuers"] = []any{} },
+		"unknown field":          func(m map[string]any) { rekorOf(m)["status"] = "Active" },
+		"unknown component":      func(m map[string]any) { m["components"].(map[string]any)["oidc"] = map[string]any{} },
+		"missing component":      func(m map[string]any) { delete(m["components"].(map[string]any), "tsa") },
+		"wrong version":          func(m map[string]any) { m["apiVersion"] = "v2" },
 	} {
 		var m map[string]any
 		if err := json.Unmarshal(good, &m); err != nil {
@@ -224,6 +222,10 @@ func TestParse_RequiresEveryFieldAndNoUnknownOnes(t *testing.T) {
 
 func rekorOf(m map[string]any) map[string]any {
 	return m["components"].(map[string]any)["rekor"].(map[string]any)["rekor.pub"].(map[string]any)
+}
+
+func fulcioOf(m map[string]any) map[string]any {
+	return m["components"].(map[string]any)["fulcio"].(map[string]any)["fulcio.pem"].(map[string]any)
 }
 
 func TestValidate_Rules(t *testing.T) {
@@ -316,7 +318,7 @@ func TestApply_ContractRows(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !Equal(Rekor, got.Components.Rekor["rekor2.pub"], Target{URI: added.URI, OIDCIssuers: []string{}, ValidFor: added.ValidFor, Material: newKey}) {
+		if !Equal(Rekor, got.Components.Rekor["rekor2.pub"], Target{URI: added.URI, ValidFor: added.ValidFor, Material: newKey}) {
 			t.Fatalf("added target not in result: %+v", got.Components.Rekor)
 		}
 	})
@@ -519,6 +521,22 @@ func TestApply_IssuerElementEditsRejected(t *testing.T) {
 	// Testing an element is harmless and allowed.
 	if _, err := applyPatch(doc, patchOf(`{"op":"test","path":"/components/fulcio/fulcio.pem/oidcIssuers/0","value":"https://oidc.example.com"}`)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestApply_CanReplaceEmptyFulcioIssuers(t *testing.T) {
+	doc, _ := testDocument(t)
+	setFulcio(&doc, func(target *Target) { target.OIDCIssuers = nil })
+	const path = "/components/fulcio/fulcio.pem/oidcIssuers"
+	got, err := applyPatch(doc, patchOf(
+		`{"op":"test","path":"`+path+`","value":[]}`,
+		`{"op":"replace","path":"`+path+`","value":["https://oidc.example.com"]}`,
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issuers := got.Components.Fulcio["fulcio.pem"].OIDCIssuers; len(issuers) != 1 || issuers[0] != "https://oidc.example.com" {
+		t.Fatalf("Fulcio issuers = %v", issuers)
 	}
 }
 

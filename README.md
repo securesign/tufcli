@@ -144,7 +144,7 @@ than the published one.
   `--allow-expired-repo`. Expiry dates are kept; refreshing them is a separate operation.
 
   **Document** (version `rhtas.tufcli/v1`). Targets are keyed by component (`ctlog`, `fulcio`, `rekor`, `tsa`) and
-  target name. Every field is always present:
+  target name. Each component has a fixed set of required fields:
 
   ```json
   {
@@ -168,7 +168,7 @@ than the published one.
   | Field | Meaning |
   | --- | --- |
   | `uri` | Service URL string (Fulcio and TSA URI, Rekor and CTlog base URL). Use `""` to clear it |
-  | `oidcIssuers` | OIDC issuers published with a Fulcio target; `[]` for the other components |
+  | `oidcIssuers` | Required only for Fulcio. Use `[]` for no issuers. Omit this field for CTlog, Rekor, and TSA |
   | `validFor.start`, `validFor.end` | Window during which the material is trusted (RFC 3339); `end: null` means open. Written to `trusted_root.json` exactly as given |
   | `material` | Certificate chain (Fulcio, TSA) or public key (Rekor, CTlog), as PEM or base64-encoded DER, inline: no files are read. Compared by its SHA-256 digest of the DER, so the encoding does not matter |
 
@@ -201,7 +201,7 @@ than the published one.
     {"op": "test", "path": "/apiVersion", "value": "rhtas.tufcli/v1"},
     {"op": "replace", "path": "/components/rekor/rekor.pub/validFor/end", "value": "2025-05-30T14:20:05Z"},
     {"op": "add", "path": "/components/rekor/rekor-20250530T140211Z.pub", "value": {
-      "uri": "https://rekor.example.com", "oidcIssuers": [],
+      "uri": "https://rekor.example.com",
       "validFor": {"start": "2025-05-30T14:20:05Z", "end": null},
       "material": "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n"}}
   ]
@@ -664,7 +664,6 @@ cat > "${WRK}/rotate-rekor.json" <<PATCH
   {"op": "replace", "path": "/components/rekor/rekor.pub/validFor/end", "value": "${NOW}"},
   {"op": "add", "path": "/components/rekor/rekor-2.pub", "value": {
     "uri": "https://rekor.example.com",
-    "oidcIssuers": [],
     "validFor": {"start": "${NOW}", "end": null},
     "material": $(jq -Rs . < "${WRK}/input/rekor-2.pub")
   }}

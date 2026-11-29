@@ -19,8 +19,8 @@ limitations under the License.
 //
 // The document is what `tufcli rhtas apply` patches. tufcli rebuilds it from
 // the repository on every run; callers never send a whole document, only a
-// patch over it. Every field is always present: a missing window end is
-// `null`, a target without OIDC issuers has `[]`.
+// patch over it. Each component has a fixed set of fields: an open window
+// end is `null`, and only Fulcio carries `oidcIssuers` (`[]` for no issuers).
 //
 //	{
 //	  "apiVersion": "rhtas.tufcli/v1",
@@ -98,7 +98,7 @@ type Target struct {
 	URI string `json:"uri"`
 	// OIDCIssuers are the OIDC issuers published with a Fulcio target; always
 	// empty for other components.
-	OIDCIssuers []string `json:"oidcIssuers"`
+	OIDCIssuers []string `json:"oidcIssuers,omitzero"`
 	// ValidFor is the window during which the material is trusted.
 	ValidFor ValidFor `json:"validFor"`
 	// Material is the key (CTlog, Rekor) or certificate chain (Fulcio, TSA),
@@ -125,21 +125,25 @@ func New() Document {
 	}
 }
 
-// Normalized returns a copy with nil maps and slices replaced by empty ones,
-// so that it encodes with every field present.
-func (d Document) Normalized() Document {
-	out := Document{APIVersion: d.APIVersion}
-	maps := []*map[string]Target{&out.Components.Ctlog, &out.Components.Fulcio, &out.Components.Rekor, &out.Components.Tsa}
-	for i, c := range Components {
-		*maps[i] = map[string]Target{}
+// MarshalJSON encodes empty component maps as {} and an empty Fulcio issuer
+// list as []. Other components omit the issuer field.
+func (d Document) MarshalJSON() ([]byte, error) {
+	out := New()
+	out.APIVersion = d.APIVersion
+	for _, c := range Components {
+		targets := out.Targets(c)
 		for name, t := range d.Targets(c) {
-			if t.OIDCIssuers == nil {
-				t.OIDCIssuers = []string{}
+			if len(t.OIDCIssuers) == 0 {
+				t.OIDCIssuers = nil
+				if c == Fulcio {
+					t.OIDCIssuers = []string{}
+				}
 			}
-			(*maps[i])[name] = t
+			targets[name] = t
 		}
 	}
-	return out
+	type wireDocument Document
+	return json.Marshal(wireDocument(out))
 }
 
 // Targets returns the target map of component c (nil for an unknown one).
@@ -185,8 +189,8 @@ func escapePointer(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "~", "~0"), "/", "~1")
 }
 
-// Parse decodes and validates a document. Unknown and missing fields are
-// errors: every field is always present.
+// Parse decodes and validates a document. The expected fields depend on the
+// component, and unknown or missing fields are errors.
 func Parse(data []byte) (Document, error) {
 	doc, err := decode(data)
 	if err != nil {
@@ -235,8 +239,12 @@ func checkShape(raw any) error {
 		if !ok {
 			return invalid("/components/"+string(c), "must be an object of targets")
 		}
+		keys := []string{"uri", "validFor", "material"}
+		if c == Fulcio {
+			keys = append(keys, "oidcIssuers")
+		}
 		for name, t := range targets {
-			fields, err := objectWithKeys(t, Pointer(c, name), "uri", "oidcIssuers", "validFor", "material")
+			fields, err := objectWithKeys(t, Pointer(c, name), keys...)
 			if err != nil {
 				return err
 			}
@@ -246,8 +254,10 @@ func checkShape(raw any) error {
 			if _, err := objectWithKeys(fields["validFor"], Pointer(c, name, "validFor"), "start", "end"); err != nil {
 				return err
 			}
-			if fields["oidcIssuers"] == nil {
-				return invalid(Pointer(c, name, "oidcIssuers"), "must be an array (use [] for none)")
+			if c == Fulcio {
+				if _, ok := fields["oidcIssuers"].([]any); !ok {
+					return invalid(Pointer(c, name, "oidcIssuers"), "must be an array (use [] for none)")
+				}
 			}
 		}
 	}
