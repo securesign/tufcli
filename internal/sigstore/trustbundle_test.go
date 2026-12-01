@@ -23,6 +23,7 @@ import (
 	commonpb "github.com/sigstore/protobuf-specs/gen/pb-go/common/v1"
 	trustrootpb "github.com/sigstore/protobuf-specs/gen/pb-go/trustroot/v1"
 	"github.com/sigstore/sigstore-go/pkg/root"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -161,6 +162,61 @@ func TestSetCertificateAuthority_Update(t *testing.T) {
 	}
 	if tb.TrustedRoot.CertificateAuthorities[0].Subject.Organization != "updated" {
 		t.Fatal("CA was not updated")
+	}
+}
+
+func TestReactivateTrustMaterialPreservesValidityStart(t *testing.T) {
+	for name, kind := range map[string]TargetKind{
+		"Fulcio": TargetCertificateAuthority, "TSA": TargetTimestampAuthority,
+		"CTlog": TargetCtlog, "Rekor": TargetTlog,
+	} {
+		t.Run(name, func(t *testing.T) {
+			tb := NewTrustBundle()
+			const uri = "https://example.test"
+			set := func(material string, window *commonpb.TimeRange) {
+				t.Helper()
+				var err error
+				if kind == TargetCertificateAuthority || kind == TargetTimestampAuthority {
+					err = tb.SetCertificateAuthority(&trustrootpb.CertificateAuthority{
+						Uri: uri, ValidFor: window, CertChain: &commonpb.X509CertificateChain{
+							Certificates: []*commonpb.X509Certificate{{RawBytes: []byte(material)}},
+						},
+					}, kind)
+				} else {
+					err = tb.SetTransparencyLog(&trustrootpb.TransparencyLogInstance{
+						BaseUrl: uri, LogId: &commonpb.LogId{KeyId: []byte(material)},
+						PublicKey: &commonpb.PublicKey{RawBytes: []byte(material), ValidFor: window},
+					}, kind)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			first := &timestamppb.Timestamp{Seconds: 1000}
+			rotate := &timestamppb.Timestamp{Seconds: 2000}
+			fallback := &timestamppb.Timestamp{Seconds: 3000}
+			set("A", &commonpb.TimeRange{Start: first})
+			set("A", &commonpb.TimeRange{End: rotate})
+			set("B", &commonpb.TimeRange{Start: rotate})
+			retiredB := &commonpb.TimeRange{End: fallback}
+			set("B", retiredB)
+			returnedA := &commonpb.TimeRange{Start: fallback}
+			set("A", returnedA)
+			if !proto.Equal(returnedA, &commonpb.TimeRange{Start: first}) {
+				t.Fatalf("A's reopened window = %v, want the original start and open end", returnedA)
+			}
+			if services := tb.signingConfigServices(kind); services != nil &&
+				(len(*services) != 1 || !proto.Equal((*services)[0].ValidFor, returnedA)) {
+				t.Fatalf("signing services do not use A's reopened window: %v", *services)
+			}
+			next := &timestamppb.Timestamp{Seconds: 4000}
+			newC := &commonpb.TimeRange{Start: next}
+			set("C", newC)
+			if !proto.Equal(returnedA.End, next) || !proto.Equal(retiredB, &commonpb.TimeRange{Start: rotate, End: fallback}) ||
+				!proto.Equal(newC, &commonpb.TimeRange{Start: next}) {
+				t.Fatalf("rotating to C should close the reopened A window: A=%v B=%v C=%v", returnedA, retiredB, newC)
+			}
+		})
 	}
 }
 
