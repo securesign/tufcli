@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	jsonpatch "github.com/evanphx/json-patch/v5"
 )
@@ -85,11 +86,13 @@ type operationHeader struct {
 //
 // So "add" of a whole target creates it, or updates its other fields when it
 // exists with the same material; "replace" fails when the path is missing.
+// For a whole-target add with a null start, use the existing start or,
+// for a new target with an open window, appliedAt.
 //
 // unavailable names targets of the repository that are not RHTAS keys; a patch
 // cannot give their names to a new target.
-func Apply(current Document, patch []byte, unavailable map[string]bool) (Document, error) {
-	result, err := apply(current, patch, unavailable)
+func Apply(current Document, patch []byte, unavailable map[string]bool, appliedAt time.Time) (Document, error) {
+	result, err := apply(current, patch, unavailable, appliedAt)
 	var pe *PatchError
 	if err == nil || !errors.As(err, &pe) || pe.Op != "test" || pe.Index < 1 ||
 		(!errors.Is(err, jsonpatch.ErrTestFailed) && !errors.Is(err, jsonpatch.ErrMissing)) {
@@ -105,7 +108,7 @@ func Apply(current Document, patch []byte, unavailable map[string]bool) (Documen
 	if !ok {
 		return result, err
 	}
-	if again, err2 := apply(current, unguarded, unavailable); err2 == nil && DocumentsEqual(current, again) {
+	if again, err2 := apply(current, unguarded, unavailable, appliedAt); err2 == nil && DocumentsEqual(current, again) {
 		return current, nil
 	}
 	return result, err
@@ -135,7 +138,7 @@ func withoutGuards(patch []byte) ([]byte, bool) {
 	return out, err == nil
 }
 
-func apply(current Document, patch []byte, unavailable map[string]bool) (Document, error) {
+func apply(current Document, patch []byte, unavailable map[string]bool, appliedAt time.Time) (Document, error) {
 	var rawOps []json.RawMessage
 	if err := json.Unmarshal(patch, &rawOps); err != nil {
 		return Document{}, &PatchError{Reason: ReasonInvalidPatch, Index: -1, Err: fmt.Errorf("patch must be a JSON array of operations: %v", err)}
@@ -207,7 +210,7 @@ func apply(current Document, patch []byte, unavailable map[string]bool) (Documen
 	options.SupportNegativeIndices = false
 	options.EscapeHTML = false
 
-	var result Document
+	result := current
 	for i, raw := range rawOps {
 		h := headers[i]
 		rejected := func(err error) error {
@@ -216,6 +219,11 @@ func apply(current Document, patch []byte, unavailable map[string]bool) (Documen
 		op, err := jsonpatch.DecodePatch(append(append([]byte("["), raw...), ']'))
 		if err != nil {
 			return Document{}, &PatchError{Reason: ReasonInvalidPatch, Index: i, Op: h.Op, Path: *h.Path, Err: err}
+		}
+		if h.Op == "add" {
+			if err := defaultAddStart(op[0], *h.Path, &current, &result, appliedAt); err != nil {
+				return Document{}, rejected(err)
+			}
 		}
 		doc, err = op.ApplyWithOptions(doc, options)
 		if err != nil {
@@ -245,6 +253,50 @@ func apply(current Document, patch []byte, unavailable map[string]bool) (Documen
 		}
 	}
 	return result, nil
+}
+
+// defaultAddStart fills a null start on a full-target add. The document just
+// before the operation takes precedence over the original repository so that
+// an earlier explicit edit to the start is preserved. The original also
+// covers a remove followed by re-adding the same target.
+func defaultAddStart(op jsonpatch.Operation, path string, original, previous *Document, appliedAt time.Time) error {
+	parts := strings.Split(path, "/")
+	if len(parts) != 4 || parts[0] != "" || parts[1] != "components" || op["value"] == nil {
+		return nil
+	}
+	// Valid target names contain neither '/' nor '~', so they need no unescaping.
+	component, name := Component(parts[2]), parts[3]
+	var target, window map[string]json.RawMessage
+	if json.Unmarshal(*op["value"], &target) != nil || json.Unmarshal(target["validFor"], &window) != nil ||
+		!bytes.Equal(window["start"], []byte("null")) {
+		return nil // shape and explicit values are checked after applying the operation
+	}
+	prior, exists := previous.Targets(component)[name]
+	if !exists {
+		prior, exists = original.Targets(component)[name]
+	}
+	start := prior.ValidFor.Start
+	if !exists && bytes.Equal(window["end"], []byte("null")) {
+		start = &appliedAt
+	}
+	if start == nil {
+		return nil
+	}
+	startJSON, err := json.Marshal(start)
+	if err != nil {
+		return err
+	}
+	window["start"] = startJSON
+	target["validFor"], err = json.Marshal(window)
+	if err != nil {
+		return err
+	}
+	value, err := json.Marshal(target)
+	if err != nil {
+		return err
+	}
+	*op["value"] = value
+	return nil
 }
 
 // isArrayElementPath reports whether path points below a target's

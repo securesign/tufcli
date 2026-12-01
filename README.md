@@ -169,7 +169,7 @@ than the published one.
   | --- | --- |
   | `uri` | Service URL string (Fulcio and TSA URI, Rekor and CTlog base URL). Use `""` to clear it |
   | `oidcIssuers` | Required only for Fulcio. Use `[]` for no issuers. Omit this field for CTlog, Rekor, and TSA |
-  | `validFor.start`, `validFor.end` | Window during which the material is trusted (RFC 3339); `end: null` means open. Written to `trusted_root.json` exactly as given |
+  | `validFor.start`, `validFor.end` | Window during which the material is trusted (RFC 3339); `end: null` means open. Explicit timestamps are written to `trusted_root.json` as given |
   | `material` | Certificate chain (Fulcio, TSA) or public key (Rekor, CTlog), as PEM or base64-encoded DER, inline: no files are read. Compared by its SHA-256 digest of the DER, so the encoding does not matter |
 
   The document is built from the targets whose `sigstore` custom metadata has a `usage` of `Fulcio`, `TSA`,
@@ -213,12 +213,32 @@ than the published one.
   | `replace` | Updates a field or target (for example closes or reopens a window); fails if the path is missing |
   | `remove` of a target | Deletes it (no tombstone: the name can be used again later); a no-op if it is missing |
 
+  On an `add` of a whole target, `validFor.start: null` keeps the start of an existing target, including an unset
+  start in a legacy repo. For a new target with `validFor.end: null`, tufcli sets a null start to the current time
+  in UTC, to the second. Both fields must be present. Supply an explicit start when the key was already in use
+  before publication. A new target with a closed window gets the start supplied in the patch.
+
   New key material is never accepted under an existing target name, and a name cannot move to another component
   in the same patch: a key change is a new target plus an end on the old one's window. Names of other targets in the
   repository cannot be taken. Entries the patch does not touch are unchanged, and only the targets it touches have
   to pass validation, so an odd published entry never blocks a patch (including one that repairs it). The file of a
   removed target stays for the grace period described under Publication; any later `apply`, `NoChange` included,
   removes it after that.
+
+  To switch Rekor back to a previously published key, close the outgoing key's window and reopen the returning key's
+  window under its existing target name. For example, to switch from `rekor-20250530T140211Z.pub` back to `rekor.pub`:
+
+  ```json
+  [
+    {"op": "test", "path": "/apiVersion", "value": "rhtas.tufcli/v1"},
+    {"op": "replace", "path": "/components/rekor/rekor-20250530T140211Z.pub/validFor/end", "value": "2025-06-02T10:00:00Z"},
+    {"op": "replace", "path": "/components/rekor/rekor.pub/validFor/end", "value": null}
+  ]
+  ```
+
+  The returning key keeps its original start. Its reopened trust window covers the period when the outgoing key was
+  active, so use this procedure only when the returning key can be trusted throughout that period. Within a component,
+  an `add` with the same material under a second target name is rejected.
 
   **Result.** One JSON line on stdout, also written to `/dev/termination-log` when that file exists (Kubernetes),
   and a non-zero exit status on failure. If the termination log cannot be written, tufcli warns on stderr

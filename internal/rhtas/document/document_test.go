@@ -122,7 +122,7 @@ func targetJSON(t *testing.T, target Target) string {
 }
 
 func applyPatch(d Document, patch []byte) (Document, error) {
-	return Apply(d, patch, nil)
+	return Apply(d, patch, nil, *ts("2025-08-01T00:00:00Z"))
 }
 
 func requirePatchError(t *testing.T, err error, reason string, index int) *PatchError {
@@ -326,13 +326,15 @@ func TestApply_ContractRows(t *testing.T) {
 	t.Run("add over an existing target with the same material updates its fields", func(t *testing.T) {
 		updated := existing
 		updated.Material = pemToBase64(t, rekor) // same material, other encoding
+		updated.ValidFor.Start = nil
 		updated.ValidFor.End = ts("2025-06-01T00:00:00Z")
 		got, err := applyPatch(doc, patchOf(`{"op":"add","path":"/components/rekor/rekor.pub","value":`+targetJSON(t, updated)+`}`))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !got.Components.Rekor["rekor.pub"].ValidFor.End.Equal(*updated.ValidFor.End) {
-			t.Fatalf("window not updated: %+v", got.Components.Rekor["rekor.pub"])
+		updated.ValidFor.Start = existing.ValidFor.Start
+		if !Equal(Rekor, got.Components.Rekor["rekor.pub"], updated) {
+			t.Fatalf("expected the new end and original start, got %+v", got.Components.Rekor["rekor.pub"].ValidFor)
 		}
 	})
 
@@ -454,6 +456,36 @@ func TestApply_IdempotentReapplication(t *testing.T) {
 	}
 	if DocumentsEqual(doc, once) || !DocumentsEqual(once, twice) {
 		t.Fatal("second application must change nothing")
+	}
+}
+
+func TestApply_DefaultStartForNewOpenTargets(t *testing.T) {
+	doc, _ := testDocument(t)
+	setRekor(&doc, func(t *Target) { t.ValidFor.Start = nil })
+	legacy := doc.Components.Rekor["rekor.pub"]
+	legacy.URI = "https://rekor-legacy.example.com"
+	active := Target{URI: "https://rekor.example.com", Material: testPublicKeyPEM(t)}
+	historical := Target{URI: active.URI, Material: testPublicKeyPEM(t), ValidFor: ValidFor{End: ts("2025-06-01T00:00:00Z")}}
+	appliedAt := *ts("2025-08-01T00:00:00Z")
+	patch := patchOf(
+		`{"op":"add","path":"/components/rekor/rekor.pub","value":`+targetJSON(t, legacy)+`}`,
+		`{"op":"add","path":"/components/rekor/rekor2.pub","value":`+targetJSON(t, active)+`}`,
+		`{"op":"test","path":"/components/rekor/rekor2.pub/validFor/start","value":"2025-08-01T00:00:00Z"}`,
+		`{"op":"add","path":"/components/rekor/historical.pub","value":`+targetJSON(t, historical)+`}`,
+	)
+	once, err := Apply(doc, patch, nil, appliedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active.ValidFor.Start = &appliedAt
+	for name, want := range map[string]Target{"rekor.pub": legacy, "rekor2.pub": active, "historical.pub": historical} {
+		if got := once.Components.Rekor[name]; !Equal(Rekor, got, want) {
+			t.Errorf("unexpected target %s: window %+v, URI %s", name, got.ValidFor, got.URI)
+		}
+	}
+	twice, err := Apply(once, patch, nil, appliedAt.Add(time.Hour))
+	if err != nil || !DocumentsEqual(once, twice) {
+		t.Fatalf("retry at a later time changed the document: %v", err)
 	}
 }
 

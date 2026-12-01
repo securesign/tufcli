@@ -349,7 +349,7 @@ func (d *Document) validate(base *Document) error {
 			m, _ := ParseMaterial(c, t.Material)
 			for _, other := range digests[c][m.Digest] {
 				if other != name {
-					return invalid(Pointer(c, name, "material"), "same material as target %q", other)
+					return invalid(Pointer(c, name, "material"), "same material as target %q. To reuse this key or certificate, update its existing target", other)
 				}
 			}
 			if t.URI != "" {

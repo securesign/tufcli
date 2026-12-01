@@ -325,6 +325,55 @@ func TestApply_RotationWithExactWindowsIsIdempotent(t *testing.T) {
 	requireSameFiles(t, before, snapshotFiles(t, r.outDir))
 }
 
+func TestApply_ReactivatesRetiredRekorKey(t *testing.T) {
+	r := setupApplyRepo(t)
+	before := r.document(t).Components.Rekor
+	keyA, keyB := before["rekor.pub"], before["rekor-2.pub"]
+	if keyA.ValidFor.Start == nil || keyA.ValidFor.End == nil || keyB.ValidFor.Start == nil || keyB.ValidFor.End != nil {
+		t.Fatalf("expected retired A and active B, got A=%+v B=%+v", keyA.ValidFor, keyB.ValidFor)
+	}
+	switchTime := now().Truncate(time.Second)
+	closeB := fmt.Sprintf(`{"op":"replace","path":"/components/rekor/rekor-2.pub/validFor/end","value":%q}`, switchTime.Format(time.RFC3339))
+	duplicate := keyA
+	duplicate.ValidFor = document.ValidFor{Start: &switchTime}
+	addAlias := `{"op":"add","path":"/components/rekor/rekor-return.pub","value":` + targetValue(t, duplicate) + `}`
+	files := snapshotFiles(t, r.outDir)
+	_, err := r.apply(t, closeB, addAlias)
+	if err == nil {
+		t.Fatal("expected the new name for A to be rejected")
+	}
+	if failure := ClassifyError(err); failure.Reason != document.ReasonOperationRejected ||
+		!strings.Contains(failure.Message, `same material as target "rekor.pub". To reuse this key or certificate, update its existing target`) {
+		t.Fatalf("unexpected duplicate target error: %+v", failure)
+	}
+	requireSameFiles(t, files, snapshotFiles(t, r.outDir))
+
+	reopenA := `{"op":"replace","path":"/components/rekor/rekor.pub/validFor/end","value":null}`
+	result, err := r.apply(t, closeB, reopenA)
+	if err != nil || result.Result != ResultApplied {
+		t.Fatalf("reactivate A: result=%+v err=%v", result, err)
+	}
+	keyA.ValidFor.End = nil
+	keyB.ValidFor.End = &switchTime
+	after := r.document(t).Components.Rekor
+	if len(after) != 2 || !document.Equal(document.Rekor, keyA, after["rekor.pub"]) ||
+		!document.Equal(document.Rekor, keyB, after["rekor-2.pub"]) {
+		t.Fatalf("expected the same two Rekor targets with updated ends, got names %v and windows A=%+v B=%+v",
+			document.SortedNames(after), after["rekor.pub"].ValidFor, after["rekor-2.pub"].ValidFor)
+	}
+	services := publishedTrustBundle(t, r.outDir).SigningConfig.RekorTlogUrls
+	if len(services) != 1 || !services[0].ValidFor.Start.AsTime().Equal(*keyA.ValidFor.Start) || services[0].ValidFor.End != nil {
+		t.Fatalf("expected only A's reopened signing service, got %v", services)
+	}
+
+	files = snapshotFiles(t, r.outDir)
+	again, err := r.apply(t, closeB, reopenA)
+	if err != nil || again.Result != ResultNoChange {
+		t.Fatalf("retry: result=%+v err=%v", again, err)
+	}
+	requireSameFiles(t, files, snapshotFiles(t, r.outDir))
+}
+
 func TestApply_InlineBase64MaterialWithoutFiles(t *testing.T) {
 	r := setupApplyRepo(t)
 	keyPath := generateTestPublicKey(t, r.dir, "ctfe-2.pub")
@@ -365,6 +414,7 @@ func TestApply_MixedComponentPatchWithFulcioOnlyIssuers(t *testing.T) {
 			URI: "https://tsa.example.com", Material: string(mustRead(t, generateTestCert(t, r.dir, "tsa-new.pem"))),
 		}) + `}`,
 	}
+	started := now().Truncate(time.Second)
 	for _, want := range []string{ResultApplied, ResultNoChange} {
 		result, err := r.apply(t, ops...)
 		if err != nil {
@@ -372,6 +422,19 @@ func TestApply_MixedComponentPatchWithFulcioOnlyIssuers(t *testing.T) {
 		}
 		if result.Result != want {
 			t.Fatalf("apply result = %s, want %s", result.Result, want)
+		}
+	}
+	loaded := r.document(t)
+	start := loaded.Components.Rekor["rekor-new.pub"].ValidFor.Start
+	if start == nil || start.Before(started) || start.After(now()) {
+		t.Fatalf("new Rekor target start = %v, want the publication time", start)
+	}
+	for component, name := range map[document.Component]string{
+		document.Ctlog: "ctfe-new.pub", document.Fulcio: "fulcio-new.pem", document.Tsa: "tsa-new.pem",
+	} {
+		window := loaded.Targets(component)[name].ValidFor
+		if window.Start == nil || !window.Start.Equal(*start) || window.End != nil {
+			t.Errorf("%s target window = %+v, want start %v and no end", component, window, start)
 		}
 	}
 }

@@ -168,7 +168,7 @@ func Apply(opts *ApplyOptions) (*ApplyResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	next, err := document.Apply(current.doc, opts.Patch, current.otherTargets)
+	next, err := document.Apply(current.doc, opts.Patch, current.otherTargets, now().Truncate(time.Second))
 	if err != nil {
 		return nil, err
 	}
