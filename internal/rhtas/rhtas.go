@@ -673,9 +673,8 @@ func (opts *Options) setFulcioTarget(re *Editor) error {
 		return fmt.Errorf("failed to set certificate authority: %w", err)
 	}
 
-	validFor := &commonpb.TimeRange{Start: start, End: end}
 	for _, oidcURI := range opts.OIDCURIs {
-		if err := re.TrustBundle.AddOIDCURL(oidcURI, validFor, opts.Operator); err != nil {
+		if err := re.TrustBundle.AddOIDCURL(oidcURI, ca.ValidFor, opts.Operator); err != nil {
 			return fmt.Errorf("failed to add OIDC URL: %w", err)
 		}
 	}

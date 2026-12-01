@@ -129,6 +129,12 @@ than the published one.
   | `--incoming-metadata` (`-i`) | Path or URL to incoming delegated targets metadata |
   | `--role` | Delegated role name (requires `--incoming-metadata`) |
 
+  To switch back to a previously trusted target, expire the outgoing target, then publish the returning key or
+  certificate chain as `Active` with its `--set-*-target` flag. Reuse its original filename to keep one TUF target
+  for that material. When the material matches a published trust entry, tufcli keeps its original start if one
+  was recorded and clears its end. The reopened window trusts the returning material throughout the period when
+  the outgoing target was active.
+
 ### Create
 
 Create a new TUF repository with signed metadata and target files.

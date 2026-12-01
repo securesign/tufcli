@@ -153,10 +153,9 @@ func (tb *TrustBundle) SetCertificateAuthority(ca *trustrootpb.CertificateAuthor
 	}
 
 	if existingIdx >= 0 {
-		if ca.ValidFor != nil && ca.ValidFor.Start == nil {
-			if (*authorities)[existingIdx].ValidFor != nil {
-				ca.ValidFor.Start = (*authorities)[existingIdx].ValidFor.Start
-			}
+		if preserveStart(ca.ValidFor, (*authorities)[existingIdx].ValidFor) {
+			copy((*authorities)[existingIdx:], (*authorities)[existingIdx+1:])
+			existingIdx = len(*authorities) - 1
 		}
 		(*authorities)[existingIdx] = ca
 	} else {
@@ -214,11 +213,16 @@ func (tb *TrustBundle) SetTransparencyLog(log *trustrootpb.TransparencyLogInstan
 	}
 
 	if existingIdx >= 0 {
-		if log.PublicKey != nil && log.PublicKey.ValidFor != nil && log.PublicKey.ValidFor.Start == nil {
-			existingPK := (*logs)[existingIdx].PublicKey
-			if existingPK != nil && existingPK.ValidFor != nil {
-				log.PublicKey.ValidFor.Start = existingPK.ValidFor.Start
+		existingKey := (*logs)[existingIdx].GetPublicKey()
+		window := log.GetPublicKey().GetValidFor()
+		previous := existingKey.GetValidFor()
+		if publicKeysEqual(existingKey, log.PublicKey) {
+			if preserveStart(window, previous) {
+				copy((*logs)[existingIdx:], (*logs)[existingIdx+1:])
+				existingIdx = len(*logs) - 1
 			}
+		} else if window != nil && window.Start == nil {
+			window.Start = previous.GetStart()
 		}
 		(*logs)[existingIdx] = log
 	} else {
@@ -253,6 +257,19 @@ func (tb *TrustBundle) SetTransparencyLog(log *trustrootpb.TransparencyLogInstan
 	}
 
 	return nil
+}
+
+// preserveStart keeps an established start for the same key or chain and
+// reports when the window is reopening. A reopened entry goes last so the next
+// rotation closes that entry's window.
+func preserveStart(window, previous *commonpb.TimeRange) bool {
+	if window == nil || previous == nil {
+		return false
+	}
+	if previous.Start != nil {
+		window.Start = previous.Start
+	}
+	return previous.End != nil && window.End == nil
 }
 
 // DeleteTarget removes a target from the TrustedRoot by its identifier (DER bytes).
