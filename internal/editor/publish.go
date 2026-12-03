@@ -98,7 +98,8 @@ func (s publishStep) run() error {
 	if s.copyFrom != "" {
 		return utils.CopyFileAtomic(s.copyFrom, s.path, s.perm)
 	}
-	return utils.WriteFileAtomic(s.path, s.data)
+	// Published metadata must be readable by the repository server.
+	return utils.WriteFileAtomicWithMode(s.path, s.data, 0o644)
 }
 
 // publish commits an ordered set of metadata writes with timestamp.json last.

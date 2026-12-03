@@ -168,6 +168,22 @@ func TestRefreshRoleChain(t *testing.T) {
 				assertEqual(t, int64(1), live.Targets().Signed.Version)
 				assertEqual(t, (*RoleResult)(nil), result.Targets)
 			}
+			if runtime.GOOS != "windows" {
+				files := []string{"timestamp.json"}
+				if result.Snapshot != nil {
+					files = append(files, "2.snapshot.json")
+				}
+				if result.Targets != nil {
+					files = append(files, "2.targets.json")
+				}
+				for _, file := range files {
+					info, err := os.Stat(filepath.Join(opts.OutDir, file))
+					mustSucceed(t, err)
+					if mode := info.Mode().Perm(); mode != 0o644 {
+						t.Errorf("%s mode = %04o, want %04o", file, mode, 0o644)
+					}
+				}
+			}
 
 			opts.KeyPaths = nil
 			again, err := Run(opts)
