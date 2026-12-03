@@ -36,10 +36,10 @@ RUN mkdir -p /opt/pcsc-stub && \
 RUN git config --global --add safe.directory /opt/app-root/src && \
     make -f Build.mak cross-platform
 
-FROM --platform=linux/amd64   quay.io/securesign/tufcli@sha256:a3c5c628134621cc9aa021f9b55b68f7085e8404167924d7c7700cf46d95409b AS build-amd64
-FROM --platform=linux/arm64   quay.io/securesign/tufcli@sha256:94fba85b95fe2c65be22f5fabdd1483d32ea4b67271f3225609782bb3883832c AS build-arm64
-FROM --platform=linux/ppc64le quay.io/securesign/tufcli@sha256:e06eb0a8c11613bf3d90e51cede056fed003ae6f91842cd62473a40c34b8fc3d AS build-ppc64le
-FROM --platform=linux/s390x   quay.io/securesign/tufcli@sha256:46ff4d7c92c050a654848c116d807209344e38f61802e1130327ca4449f591a8 AS build-s390x
+FROM --platform=linux/amd64   quay.io/securesign/tufcli@sha256:8e533199ce9b7c6b53c2ac6c3c42a68329dcbd86090b4b50cf1febb55dfb2d6f AS build-amd64
+FROM --platform=linux/arm64   quay.io/securesign/tufcli@sha256:3edbc274aa769aad0946fac35780330877c91f59ef5eb38033c8dd013658a0fd AS build-arm64
+FROM --platform=linux/ppc64le quay.io/securesign/tufcli@sha256:235af52cbfd71fb231a3c54e748ef12052e30dc518ec682d902b1a75acff3a48 AS build-ppc64le
+FROM --platform=linux/s390x   quay.io/securesign/tufcli@sha256:c651786f15caf450cc5c4a2f61b5d41f4706a5f29b11830b7ff4abde7ffa3dfd AS build-s390x
 
 FROM registry.redhat.io/ubi9/go-toolset:9.9-1796230037@sha256:4759297bd367dcb2c87c17178049b1c09237ded9ac3b4e43a2b6fec243de225a AS packager
 USER root
