@@ -95,7 +95,7 @@ version that removed it, for clients that were still reading the previous versio
 removes it. For the same reason, deleting a target with `--force-version` needs a `--targets-version` higher
 than the published one.
 
-### Online metadata refresh
+### Metadata refresh
 
 ```sh
 tufcli refresh --role timestamp --root /repo/root.json --outdir /repo \
@@ -105,23 +105,29 @@ tufcli refresh --role timestamp --root /repo/root.json --outdir /repo \
 Refresh requires a local repository with consistent snapshots. The signed contents of `--root` must match the
 published `root.json` in `--outdir`. Refresh runs when the selected role has less than
 `expiration-policy - refresh-interval` of validity left or its expiry exceeds the current policy. A due run
-increments the version of each role it signs and publishes `timestamp.json` last. Supply keys for the affected
+increments the version of each role it signs. Online refresh publishes `timestamp.json` last. Supply keys for the affected
 roles with repeatable `--key` or `--vault-key` flags.
 
 | Selected role | Roles signed |
 | --- | --- |
+| `root` | root |
 | `timestamp` | timestamp |
 | `snapshot` | snapshot, timestamp |
 | `targets` | targets, snapshot, timestamp |
 
-The selected role gets a new expiry based on `--expiration-policy`. Dependents keep their existing expiry while
+Root refresh uses the existing root signing keys, including when root metadata has expired. It publishes
+the next numbered root (for example, `2.root.json`) before updating `root.json`. A retry verifies an already
+published next root against the current root and reuses its exact bytes. Root refresh renews the expiry while
+preserving the keys and role thresholds. It can run independently of the online metadata.
+
+The selected role gets a new expiry based on `--expiration-policy`. Online dependents keep their existing expiry while
 it is valid. Use `--allow-expired-repo` for recovery. Expired dependents in the signing chain get a new expiry
 using `--snapshot-expiration-policy` or `--timestamp-expiration-policy`, both defaulting to `8736h`.
 
 The command prints one JSON result and writes it to `/dev/termination-log` when present. The result includes
 `apiVersion` (`rhtas.tufcli/v1`), the requested `role`, and `result` (`Refreshed`, `NotDue` or `Failed`).
 On `Refreshed`, each signed role has a `version` and `expires`. On `NotDue`, those fields report the selected
-role's current metadata. Both outcomes include `expiredRoles` when online metadata remains expired. For
+role's current metadata. Online refresh results include `expiredRoles` for any online metadata that remains expired. For
 example, refreshing timestamp when snapshot is expired reports `snapshot` in `expiredRoles`. Refresh snapshot
 with its own key and the timestamp key to restore that part of the chain. On `Failed`, an `error` object gives
 the `reason` and `message`, and the command exits non-zero.

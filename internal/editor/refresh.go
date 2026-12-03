@@ -38,36 +38,46 @@ var ErrInconsistentRepository = errors.New("inconsistent repository")
 // timestamp.json. Refresh cannot bootstrap a repository or use orphan versions
 // left behind by a failed publication.
 func LoadLiveRepository(rootPath, outDir string, output io.Writer) (*Editor, error) {
-	publishedPath := filepath.Join(outDir, "root.json")
-	root, rootData, err := readLiveMetadata[tufmeta.RootType](outDir, "root.json")
+	root, rootData, err := LoadPublishedRoot(rootPath, outDir)
 	if err != nil {
-		return nil, fmt.Errorf("%w: reading published root: %w", ErrInconsistentRepository, err)
+		return nil, err
 	}
-	if rootPath != publishedPath {
-		if err := checkRefreshRoot(rootPath, publishedPath, root); err != nil {
-			return nil, err
-		}
-	}
-	if !root.Signed.ConsistentSnapshot {
-		return nil, ErrNotConsistentSnapshot
-	}
-	for _, role := range []string{"root", "targets", "snapshot", "timestamp"} {
-		auth := root.Signed.Roles[role]
-		if auth == nil {
-			return nil, fmt.Errorf("%w: root.json has no %s role", ErrInconsistentRepository, role)
-		}
-		for _, keyID := range auth.KeyIDs {
-			if root.Signed.Keys[keyID] == nil {
-				return nil, fmt.Errorf("%w: root.json has no key %q for %s", ErrInconsistentRepository, keyID, role)
-			}
-		}
-	}
-
-	ed := &Editor{rootPath: publishedPath, outDir: outDir, root: root, output: utils.SafeWriter(output)}
+	ed := &Editor{rootPath: filepath.Join(outDir, "root.json"), outDir: outDir, root: root, output: utils.SafeWriter(output)}
 	if err := ed.loadLiveChain(rootData); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInconsistentRepository, err)
 	}
 	return ed, nil
+}
+
+// LoadPublishedRoot reads the repository root and checks the caller's root
+// against it. The caller holds the repository lock.
+func LoadPublishedRoot(rootPath, outDir string) (*tufmeta.Metadata[tufmeta.RootType], []byte, error) {
+	publishedPath := filepath.Join(outDir, "root.json")
+	root, rootData, err := readLiveMetadata[tufmeta.RootType](outDir, "root.json")
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: reading published root: %w", ErrInconsistentRepository, err)
+	}
+	if rootPath != publishedPath {
+		if err := checkRefreshRoot(rootPath, publishedPath, root); err != nil {
+			return nil, nil, err
+		}
+	}
+	if !root.Signed.ConsistentSnapshot {
+		return nil, nil, ErrNotConsistentSnapshot
+	}
+	for _, role := range []string{"root", "targets", "snapshot", "timestamp"} {
+		auth := root.Signed.Roles[role]
+		if auth == nil {
+			return nil, nil, fmt.Errorf("%w: root.json has no %s role", ErrInconsistentRepository, role)
+		}
+		for _, keyID := range auth.KeyIDs {
+			if root.Signed.Keys[keyID] == nil {
+				return nil, nil, fmt.Errorf("%w: root.json has no key %q for %s", ErrInconsistentRepository, keyID, role)
+			}
+		}
+	}
+
+	return root, rootData, nil
 }
 
 // checkRefreshRoot compares the signed content so an external copy can differ

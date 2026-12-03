@@ -66,6 +66,7 @@ type Result struct {
 	APIVersion   string      `json:"apiVersion"`
 	Result       string      `json:"result"`
 	Role         string      `json:"role,omitempty"`
+	Root         *RoleResult `json:"root,omitempty"`
 	Targets      *RoleResult `json:"targets,omitempty"`
 	Snapshot     *RoleResult `json:"snapshot,omitempty"`
 	Timestamp    *RoleResult `json:"timestamp,omitempty"`
@@ -93,7 +94,7 @@ func Failure(role string, err error) Result {
 		failure.Reason = "NotConsistentSnapshot"
 	case errors.Is(err, editor.ErrInconsistentRepository):
 		failure.Reason = "InconsistentRepository"
-	case errors.Is(err, editor.ErrLiveTimestampChanged):
+	case errors.Is(err, editor.ErrLiveTimestampChanged), errors.Is(err, errLiveRootChanged):
 		failure.Reason = "ConcurrentUpdate"
 	case errors.Is(err, editor.ErrRollback):
 		failure.Reason = "Rollback"
@@ -114,6 +115,10 @@ func Run(opts Options) (Result, error) {
 		return Result{}, err
 	}
 	defer func() { _ = repoLock.Release() }()
+
+	if opts.Role == "root" {
+		return refreshRoot(opts)
+	}
 
 	ed, err := editor.LoadLiveRepository(opts.RootPath, opts.OutDir, opts.Output)
 	if err != nil {
@@ -179,9 +184,9 @@ func expiredRoles(ed *editor.Editor, now time.Time) []string {
 
 func (opts Options) validate() error {
 	switch opts.Role {
-	case "targets", "snapshot", "timestamp":
+	case "root", "targets", "snapshot", "timestamp":
 	default:
-		return fmt.Errorf("%w: --role must be targets, snapshot or timestamp", ErrInvalidOptions)
+		return fmt.Errorf("%w: --role must be root, targets, snapshot or timestamp", ErrInvalidOptions)
 	}
 	if opts.RootPath == "" || opts.OutDir == "" {
 		return fmt.Errorf("%w: --root and --outdir are required", ErrInvalidOptions)

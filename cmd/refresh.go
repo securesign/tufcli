@@ -33,7 +33,7 @@ func newRefreshCmd() *cobra.Command {
 	opts := refresh.Options{}
 	cmd := &cobra.Command{
 		Use:   "refresh",
-		Short: "Refresh an online TUF role and its dependent metadata when due",
+		Short: "Refresh a TUF role and its dependent metadata when due",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			opts.Output = cmd.ErrOrStderr()
@@ -47,7 +47,7 @@ func newRefreshCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&opts.Role, "role", "", "Online role to refresh: targets, snapshot or timestamp")
+	f.StringVar(&opts.Role, "role", "", "Role to refresh: root, targets, snapshot or timestamp")
 	f.StringVarP(&opts.RootPath, "root", "r", "", "Path to root.json for the repository")
 	f.StringVarP(&opts.OutDir, "outdir", "o", "", "Directory containing the live repository")
 	f.StringSliceVarP(&opts.KeyPaths, "key", "k", nil, "Signing key: file path or yubikey://slot/<id> URI (repeatable)")
