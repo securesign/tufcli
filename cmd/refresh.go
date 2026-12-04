@@ -54,8 +54,8 @@ func newRefreshCmd() *cobra.Command {
 	f.StringSliceVar(&opts.VaultKeyRefs, "vault-key", nil, "Vault Transit signing key (hashivault://keyname, repeatable)")
 	f.DurationVar(&opts.ExpirationPolicy, "expiration-policy", 0, "Validity to give the selected role, e.g. 8736h (required)")
 	f.DurationVar(&opts.RefreshInterval, "refresh-interval", 0, "Time after issuance at which refresh is due, e.g. 8064h (required)")
-	f.DurationVar(&opts.SnapshotPolicy, "snapshot-expiration-policy", refresh.DefaultExpirationPolicy, "Validity to give snapshot if it is an expired dependent")
-	f.DurationVar(&opts.TimestampPolicy, "timestamp-expiration-policy", refresh.DefaultExpirationPolicy, "Validity to give timestamp if it is an expired dependent")
+	f.DurationVar(&opts.SnapshotPolicy, "snapshot-expiration-policy", refresh.DefaultExpirationPolicy, "Validity to give snapshot if it is an expired dependent (0 uses the default)")
+	f.DurationVar(&opts.TimestampPolicy, "timestamp-expiration-policy", refresh.DefaultExpirationPolicy, "Validity to give timestamp if it is an expired dependent (0 uses the default)")
 	f.BoolVar(&opts.AllowExpiredRepo, "allow-expired-repo", false, "Allow loading expired online metadata")
 	return cmd
 }

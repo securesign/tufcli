@@ -115,14 +115,15 @@ roles with repeatable `--key` or `--vault-key` flags.
 | `snapshot` | snapshot, timestamp |
 | `targets` | targets, snapshot, timestamp |
 
-Root refresh uses the existing root signing keys, including when root metadata has expired. It publishes
+Root refresh requires the current numbered root to match `root.json` byte for byte.
+It uses the existing root signing keys, including when root metadata has expired, and publishes
 the next numbered root (for example, `2.root.json`) before updating `root.json`. A retry verifies an already
 published next root against the current root and reuses its exact bytes. Root refresh renews the expiry while
 preserving the keys and role thresholds. It can run independently of the online metadata.
 
 The selected role gets a new expiry based on `--expiration-policy`. Online dependents keep their existing expiry while
 it is valid. Use `--allow-expired-repo` for recovery. Expired dependents in the signing chain get a new expiry
-using `--snapshot-expiration-policy` or `--timestamp-expiration-policy`, both defaulting to `8736h`.
+using `--snapshot-expiration-policy` or `--timestamp-expiration-policy`. Omit either flag or set it to `0` to use `8736h`.
 
 The command prints one JSON result and writes it to `/dev/termination-log` when present. The result includes
 `apiVersion` (`rhtas.tufcli/v1`), the requested `role`, and `result` (`Refreshed`, `NotDue` or `Failed`).

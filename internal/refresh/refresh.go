@@ -195,7 +195,7 @@ func (opts Options) validate() error {
 		return fmt.Errorf("%w: --expiration-policy must be greater than a positive --refresh-interval", ErrInvalidOptions)
 	}
 	if opts.SnapshotPolicy < 0 || opts.TimestampPolicy < 0 {
-		return fmt.Errorf("%w: dependent expiration policies must be positive", ErrInvalidOptions)
+		return fmt.Errorf("%w: dependent expiration policies cannot be negative", ErrInvalidOptions)
 	}
 	return nil
 }

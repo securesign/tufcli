@@ -43,8 +43,9 @@ func TestRefreshRootPublishesAndResumes(t *testing.T) {
 	authority := expired.Signed.Roles[tufmeta.ROOT]
 	mustSucceed(t, keys.SignForRole(signers, expired, tufmeta.ROOT, authority.KeyIDs, authority.Threshold))
 	mustSucceed(t, signers.Close())
+	firstPath := filepath.Join(opts.OutDir, "1.root.json")
 	mustSucceed(t, expired.ToFile(opts.RootPath, false))
-	mustSucceed(t, expired.ToFile(filepath.Join(opts.OutDir, "1.root.json"), false))
+	mustSucceed(t, expired.ToFile(firstPath, false))
 	originalRoot := readRootBytes(t, opts.RootPath)
 	timestampPath := filepath.Join(opts.OutDir, "timestamp.json")
 	originalTimestamp := readRootBytes(t, timestampPath)
@@ -81,6 +82,15 @@ func TestRefreshRootPublishesAndResumes(t *testing.T) {
 	// must finish publishing those bytes without loading a signing key.
 	mustSucceed(t, os.WriteFile(opts.RootPath, originalRoot, 0o644))
 	opts.KeyPaths = []string{filepath.Join(opts.OutDir, "missing.pem")}
+	mustSucceed(t, os.Remove(firstPath))
+	if _, err := Run(opts); !errors.Is(err, editor.ErrInconsistentRepository) {
+		t.Fatalf("expected an inconsistent repository error for a missing current numbered root on retry, got %v", err)
+	}
+	if !bytes.Equal(originalRoot, readRootBytes(t, opts.RootPath)) || !bytes.Equal(nextData, readRootBytes(t, nextPath)) {
+		t.Fatal("retry changed the repository with the current numbered root missing")
+	}
+	mustSucceed(t, os.WriteFile(firstPath, originalRoot, 0o644))
+
 	resumed, err := Run(opts)
 	mustSucceed(t, err)
 	assertEqual(t, ResultRefreshed, resumed.Result)
@@ -88,12 +98,37 @@ func TestRefreshRootPublishesAndResumes(t *testing.T) {
 	if !bytes.Equal(nextData, readRootBytes(t, opts.RootPath)) || !bytes.Equal(nextData, readRootBytes(t, nextPath)) {
 		t.Fatal("retry changed the published root bytes")
 	}
+
+	mustSucceed(t, os.WriteFile(nextPath, originalRoot, 0o644))
+	if _, err := Run(opts); !errors.Is(err, editor.ErrInconsistentRepository) {
+		t.Fatalf("expected an inconsistent repository error for a stale numbered root before NotDue, got %v", err)
+	}
+	mustSucceed(t, os.WriteFile(nextPath, nextData, 0o644))
+
 	unchanged, err := Run(opts)
 	mustSucceed(t, err)
 	assertEqual(t, ResultNotDue, unchanged.Result)
 	assertEqual(t, *result.Root, *unchanged.Root)
 	if !bytes.Equal(originalTimestamp, readRootBytes(t, timestampPath)) {
 		t.Fatal("root refresh changed timestamp.json")
+	}
+}
+
+func TestRefreshRootRejectsMalformedCurrentNumberedRoot(t *testing.T) {
+	opts, roleKeys := createRepository(t, time.Now().Add(time.Hour))
+	opts.Role = tufmeta.ROOT
+	opts.KeyPaths = []string{roleKeys[tufmeta.ROOT]}
+	originalRoot := readRootBytes(t, opts.RootPath)
+	mustSucceed(t, os.WriteFile(filepath.Join(opts.OutDir, "1.root.json"), []byte("invalid root"), 0o644))
+
+	if _, err := Run(opts); !errors.Is(err, editor.ErrInconsistentRepository) {
+		t.Fatalf("expected an inconsistent repository error for a malformed current numbered root, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(opts.OutDir, "2.root.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected next numbered root after rejecting the current root: %v", err)
+	}
+	if !bytes.Equal(originalRoot, readRootBytes(t, opts.RootPath)) {
+		t.Fatal("refresh changed root.json after rejecting the current numbered root")
 	}
 }
 

@@ -52,6 +52,16 @@ func refreshRoot(opts Options) (Result, error) {
 		return Result{}, fmt.Errorf("%w: verifying current root: %w", editor.ErrInconsistentRepository, err)
 	}
 
+	// During a retry the highest numbered root may be the next version.
+	currentName := fmt.Sprintf("%d.root.json", version)
+	numberedData, err := os.ReadFile(filepath.Join(opts.OutDir, currentName))
+	if err != nil {
+		return Result{}, fmt.Errorf("%w: reading current numbered root: %w", editor.ErrInconsistentRepository, err)
+	}
+	if !bytes.Equal(numberedData, currentData) {
+		return Result{}, fmt.Errorf("%w: %s differs from root.json", editor.ErrInconsistentRepository, currentName)
+	}
+
 	nextVersion := version + 1
 	_, highest, err := editor.FindLatestVersionedFile(opts.OutDir, "root.json")
 	if err != nil {
