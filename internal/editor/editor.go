@@ -330,6 +330,9 @@ func targetExistsError(targetName string) error {
 	return fmt.Errorf("target file %s already exists (TargetPathExists policy is fail)", targetName)
 }
 
+// ErrExpiredRepository is returned when online metadata has expired.
+var ErrExpiredRepository = errors.New("metadata has expired")
+
 // CheckExpiration validates that metadata has not expired.
 func (e *Editor) CheckExpiration(allowExpired bool) error {
 	return e.checkExpiration(allowExpired)
@@ -366,7 +369,7 @@ func (e *Editor) checkExpiration(allowExpired bool) error {
 		return nil
 	}
 
-	return fmt.Errorf("metadata has expired: %v (set AllowExpiredRepo to override)", expired)
+	return fmt.Errorf("%w: %v (set AllowExpiredRepo to override)", ErrExpiredRepository, expired)
 }
 
 // LoadDelegatedMetadata loads delegated targets metadata and merges targets into the editor.

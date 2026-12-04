@@ -32,6 +32,15 @@ import (
 
 // WriteFileAtomic writes data to a file atomically using a temp file + rename.
 func WriteFileAtomic(path string, data []byte) error {
+	return writeFileAtomic(path, data, nil)
+}
+
+// WriteFileAtomicWithMode sets the permissions before the file becomes visible.
+func WriteFileAtomicWithMode(path string, data []byte, mode os.FileMode) error {
+	return writeFileAtomic(path, data, &mode)
+}
+
+func writeFileAtomic(path string, data []byte, mode *os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return fmt.Errorf("failed to create parent directory: %w", err)
 	}
@@ -45,6 +54,13 @@ func WriteFileAtomic(path string, data []byte) error {
 	if _, err := tmpFile.Write(data); err != nil {
 		tmpFile.Close()
 		return fmt.Errorf("failed to write to temp file: %w", err)
+	}
+
+	if mode != nil {
+		if err := tmpFile.Chmod(*mode); err != nil {
+			tmpFile.Close()
+			return fmt.Errorf("failed to set permissions: %w", err)
+		}
 	}
 
 	if err := tmpFile.Sync(); err != nil {
