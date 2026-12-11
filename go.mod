@@ -6,13 +6,13 @@ require (
 	github.com/go-piv/piv-go/v2 v2.6.0
 	github.com/hashicorp/vault/api v1.23.0
 	github.com/mitchellh/go-homedir v1.1.0
-	github.com/sigstore/protobuf-specs v0.5.3-0.20261124074135-7eccec11d5be
+	github.com/sigstore/protobuf-specs v0.5.3-0.20261208155605-835da66e062c
 	github.com/sigstore/sigstore v1.11.4
 	github.com/sigstore/sigstore-go v1.4.1
 	github.com/sigstore/sigstore/pkg/signature/kms/hashivault v1.11.4
 	github.com/sirupsen/logrus v1.10.2
 	github.com/spf13/cobra v1.10.2
-	github.com/theupdateframework/go-tuf/v2 v2.4.2
+	github.com/theupdateframework/go-tuf/v2 v2.6.0
 	golang.org/x/term v0.48.0
 	google.golang.org/protobuf v1.36.12
 )
