@@ -1,4 +1,4 @@
-FROM registry.redhat.io/ubi9/go-toolset:9.9-1796230037@sha256:4759297bd367dcb2c87c17178049b1c09237ded9ac3b4e43a2b6fec243de225a AS build-cross-platform
+FROM registry.redhat.io/ubi9/go-toolset:9.9-1796920965@sha256:87df76b7a413e22ea68c47bf6543ad08137d8842eabfe8c35a40bd13fe59f2c2 AS build-cross-platform
 ENV APP_ROOT=/opt/app-root \
     GOPATH=/opt/app-root
 
@@ -41,7 +41,7 @@ FROM --platform=linux/arm64   quay.io/securesign/tufcli@sha256:3edbc274aa769aad0
 FROM --platform=linux/ppc64le quay.io/securesign/tufcli@sha256:235af52cbfd71fb231a3c54e748ef12052e30dc518ec682d902b1a75acff3a48 AS build-ppc64le
 FROM --platform=linux/s390x   quay.io/securesign/tufcli@sha256:c651786f15caf450cc5c4a2f61b5d41f4706a5f29b11830b7ff4abde7ffa3dfd AS build-s390x
 
-FROM registry.redhat.io/ubi9/go-toolset:9.9-1796230037@sha256:4759297bd367dcb2c87c17178049b1c09237ded9ac3b4e43a2b6fec243de225a AS packager
+FROM registry.redhat.io/ubi9/go-toolset:9.9-1796920965@sha256:87df76b7a413e22ea68c47bf6543ad08137d8842eabfe8c35a40bd13fe59f2c2 AS packager
 USER root
 RUN mkdir -p /binaries
 
@@ -74,7 +74,7 @@ RUN tar -czf /binaries/tufcli_windows_amd64.tar.gz -C /tmp tufcli_windows_amd64.
 RUN chmod -R a+rX /binaries
 
 # Final minimal image with all binaries
-FROM registry.redhat.io/ubi9/ubi-micro:9.9-1794478307@sha256:dbd325b96bcd432dd42816d31412bdf1dc0fb973b79ed310344bc23c76c068db
+FROM registry.redhat.io/ubi9/ubi-micro:9.9-1796881716@sha256:9a20f9b755ac6d976f5259bc482b244d61afc340fd3b435f4465d5b4c7ba6d50
 
 LABEL description="Flat image containing tufcli CLI binaries for all platforms and architectures"
 LABEL io.k8s.description="Flat image containing tufcli CLI binaries for all platforms and architectures"
